@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schedule Converter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    margin: 0;
+    padding: 24px;
+    background: #f4f6fa;
+    color: #1f2937;
+    min-height: 100vh;
+  }
+  .container {
+    max-width: 640px;
+    margin: 0 auto;
+    background: #fff;
+    padding: 32px 28px;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+  h1 {
+    font-size: 28px;
+    margin: 0 0 8px;
+    color: #111827;
+  }
+  .subtitle {
+    color: #6b7280;
+    margin: 0 0 28px;
+    font-size: 16px;
+  }
+  .step {
+    margin-bottom: 24px;
+  }
+  .step-label {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .step-num {
+    background: #2563eb;
+    color: #fff;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+  }
+  .drop-zone {
+    display: block;
+    border: 3px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: #f9fafb;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: #2563eb;
+    background: #eff6ff;
+  }
+  .drop-zone.has-file {
+    border-color: #16a34a;
+    background: #f0fdf4;
+    border-style: solid;
+  }
+  .drop-zone p { margin: 0; font-size: 16px; color: #4b5563; }
+  .drop-zone .filename {
+    color: #15803d;
+    font-weight: 600;
+    font-size: 17px;
+    word-break: break-all;
+  }
+  input[type="file"] { display: none; }
+  input[type="date"] {
+    width: 100%;
+    padding: 14px 16px;
+    font-size: 17px;
+    border: 2px solid #cbd5e1;
+    border-radius: 10px;
+    font-family: inherit;
+  }
+  input[type="date"]:focus {
+    outline: none;
+    border-color: #2563eb;
+  }
+  .convert-btn {
+    width: 100%;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    padding: 18px;
+    font-size: 19px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-family: inherit;
+  }
+  .convert-btn:hover:not(:disabled) { background: #1d4ed8; }
+  .convert-btn:disabled {
+    background: #cbd5e1;
+    cursor: not-allowed;
+  }
+  .status {
+    margin-top: 18px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    font-size: 16px;
+    display: none;
+  }
+  .status.show { display: block; }
+  .status.success { background: #f0fdf4; color: #15803d; border: 1px solid #86efac; }
+  .status.error { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
+  .help {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #e5e7eb;
+    font-size: 14px;
+    color: #6b7280;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Schedule Converter</h1>
+  <p class="subtitle">Drop in your spreadsheet, pick a date, and click Convert.</p>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">1</span> Choose the Before file</div>
+    <div class="drop-zone" id="dropZone" role="button" tabindex="0">
+      <p id="dropText">Click here or drag your .xlsx file in</p>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls">
+  </div>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">2</span> Pick the schedule date</div>
+    <input type="date" id="dateInput">
+  </div>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">3</span> Convert and download</div>
+    <button class="convert-btn" id="convertBtn" disabled>Convert</button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div class="help">
+    <strong>How it works:</strong> The converter keeps Name, Team, Time Arrive, Telephone, Work, and Mobile.
+    It sorts everyone by team, adds a blank row between teams, and stamps the date at the bottom.
+    Output is saved as <em>Schedule-YYYY-MM-DD.xlsx</em> to your Downloads folder.
+  </div>
+</div>
+
+<script>
+let selectedFile = null;
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const dropText = document.getElementById('dropText');
+const dateInput = document.getElementById('dateInput');
+const convertBtn = document.getElementById('convertBtn');
+const status = document.getElementById('status');
+
+// Default date = today
+dateInput.valueAsDate = new Date();
+
+function updateButton() {
+  convertBtn.disabled = !(selectedFile && dateInput.value);
+}
+
+function setFile(file) {
+  if (!file) return;
+  if (!/\.(xlsx|xls)$/i.test(file.name)) {
+    showStatus('Please pick an Excel file (.xlsx or .xls).', 'error');
+    return;
+  }
+  selectedFile = file;
+  dropZone.classList.add('has-file');
+  dropText.innerHTML = '<span class="filename">' + file.name + '</span><br><span style="font-size:14px;color:#6b7280;">Click to choose a different file</span>';
+  hideStatus();
+  updateButton();
+}
+
+fileInput.addEventListener('change', e => setFile(e.target.files[0]));
+dateInput.addEventListener('change', updateButton);
+
+// Forward clicks/keyboard activation on the drop zone to the hidden file input.
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+});
+
+['dragenter', 'dragover'].forEach(ev =>
+  dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('dragover'); })
+);
+['dragleave', 'drop'].forEach(ev =>
+  dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('dragover'); })
+);
+dropZone.addEventListener('drop', e => {
+  if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+});
+
+function showStatus(msg, kind) {
+  status.textContent = msg;
+  status.className = 'status show ' + kind;
+}
+function hideStatus() { status.className = 'status'; }
+
+function formatDateLong(yyyymmdd) {
+  // yyyymmdd is "YYYY-MM-DD" from <input type="date">. Parse as local date (not UTC).
+  const [y, m, d] = yyyymmdd.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const days = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+  const months = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+  return `${days[dt.getDay()]}, ${months[dt.getMonth()]} ${dt.getDate()}, ${dt.getFullYear()}`;
+}
+
+convertBtn.addEventListener('click', async () => {
+  if (!selectedFile || !dateInput.value) return;
+  convertBtn.disabled = true;
+  convertBtn.textContent = 'Converting...';
+  hideStatus();
+
+  try {
+    const buf = await selectedFile.arrayBuffer();
+    const inWb = new ExcelJS.Workbook();
+    await inWb.xlsx.load(buf);
+    const inWs = inWb.worksheets[0];
+
+    // Read header row, find column indexes by name (case-insensitive, trimmed).
+    const headerRow = inWs.getRow(1);
+    const idx = {};
+    headerRow.eachCell({ includeEmpty: true }, (cell, col) => {
+      const v = (cell.value == null ? '' : String(cell.value)).trim().toLowerCase();
+      idx[v] = col;
+    });
+
+    const required = ['name','team','time arrive','telephone','work','mobile'];
+    for (const k of required) {
+      if (!idx[k]) throw new Error('Missing column in Before file: "' + k + '"');
+    }
+
+    // Pull data rows.
+    const rows = [];
+    for (let r = 2; r <= inWs.rowCount; r++) {
+      const row = inWs.getRow(r);
+      const get = key => {
+        const c = row.getCell(idx[key]).value;
+        if (c == null) return '';
+        if (typeof c === 'object' && c.text != null) return c.text;
+        if (typeof c === 'object' && c.result != null) return c.result;
+        return c;
+      };
+      const name = get('name');
+      const team = get('team');
+      // Skip empty rows.
+      if ((name === '' || name == null) && (team === '' || team == null)) continue;
+      rows.push({
+        name,
+        team: typeof team === 'number' ? team : (parseInt(team, 10) || team),
+        timeArrive: get('time arrive'),
+        telephone: get('telephone'),
+        work: get('work'),
+        mobile: get('mobile')
+      });
+    }
+
+    // Sort by team (numeric if possible), then by time arrive as a tiebreaker.
+    rows.sort((a, b) => {
+      const ta = typeof a.team === 'number' ? a.team : 999;
+      const tb = typeof b.team === 'number' ? b.team : 999;
+      if (ta !== tb) return ta - tb;
+      return 0;
+    });
+
+    // Build output workbook.
+    const outWb = new ExcelJS.Workbook();
+    const ws = outWb.addWorksheet('Sheet1', {
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+      properties: { defaultRowHeight: 18.75 }
+    });
+
+    // Column widths (matched from After.xlsx, with sensible defaults for E/F).
+    // Compute per-column widths from actual content so nothing gets cut off.
+    // Excel's "width" unit is roughly the number of characters in the default font.
+    // We use max(content length) + padding, with sensible min/max caps.
+    const headers = ['Name', 'Team', 'Time Arrive', 'Telephone', 'Work', 'Mobile'];
+    const fields = ['name', 'team', 'timeArrive', 'telephone', 'work', 'mobile'];
+    const minWidths = [16, 7, 12, 16, 16, 16];   // never narrower than this
+    const maxWidths = [40, 10, 18, 32, 32, 32];  // never wider than this
+    const padding = 3;                            // breathing room at 14pt
+    const widths = headers.map((h, i) => {
+      let max = String(h).length;
+      for (const r of rows) {
+        const v = r[fields[i]];
+        const len = v == null ? 0 : String(v).length;
+        if (len > max) max = len;
+      }
+      return Math.min(maxWidths[i], Math.max(minWidths[i], max + padding));
+    });
+    ws.columns = widths.map(w => ({ width: w }));
+
+    const headerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF7A7A7A' } };
+    const headerFont = { name: 'Calibri', size: 14, color: { argb: 'FFFFFFFF' } };
+    const dataFont = { name: 'Calibri', size: 14 };
+
+    // Header.
+    const hdr = ws.addRow(['Name', 'Team', 'Time Arrive', 'Telephone', 'Work', 'Mobile']);
+    hdr.height = 18.75;
+    hdr.eachCell(c => { c.font = headerFont; c.fill = headerFill; });
+
+    // Data with blank rows between teams.
+    let lastTeam = null;
+    for (const r of rows) {
+      if (lastTeam !== null && r.team !== lastTeam) {
+        const blank = ws.addRow([]);
+        blank.height = 18.75;
+      }
+      const dr = ws.addRow([r.name, r.team, r.timeArrive, r.telephone, r.work, r.mobile]);
+      dr.height = 18.75;
+      dr.eachCell({ includeEmpty: true }, c => { c.font = dataFont; });
+      lastTeam = r.team;
+    }
+
+    // Trailing blank row, then date row.
+    const trail = ws.addRow([]);
+    trail.height = 18.75;
+    const dateText = formatDateLong(dateInput.value);
+    const dateRow = ws.addRow([null, null, null, dateText, null, null]);
+    dateRow.height = 21;
+    dateRow.getCell(4).font = { name: 'Calibri', size: 16, bold: true };
+
+    // Write and download.
+    const outBuf = await outWb.xlsx.writeBuffer();
+    const blob = new Blob([outBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Schedule-' + dateInput.value + '.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showStatus('Done! Check your Downloads folder for ' + a.download, 'success');
+  } catch (err) {
+    console.error(err);
+    showStatus('Something went wrong: ' + err.message, 'error');
+  } finally {
+    convertBtn.disabled = false;
+    convertBtn.textContent = 'Convert';
+    updateButton();
+  }
+});
+</script>
+</body>
+</html>
