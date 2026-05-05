@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Route Sheet</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    margin: 0;
+    padding: 24px;
+    background: #f4f6fa;
+    color: #1f2937;
+    min-height: 100vh;
+  }
+  nav.tabs {
+    max-width: 640px;
+    margin: 0 auto 18px;
+    display: flex;
+    gap: 8px;
+  }
+  nav.tabs a {
+    flex: 1;
+    text-align: center;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: #fff;
+    color: #4b5563;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 15px;
+    border: 1px solid #e5e7eb;
+    transition: all 0.15s;
+  }
+  nav.tabs a:hover { background: #f3f4f6; }
+  nav.tabs a.active {
+    background: #2563eb;
+    color: #fff;
+    border-color: #2563eb;
+  }
+
+  .container {
+    max-width: 640px;
+    margin: 0 auto;
+    background: #fff;
+    padding: 32px 28px;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+  h1 { font-size: 28px; margin: 0 0 8px; color: #111827; }
+  .subtitle { color: #6b7280; margin: 0 0 28px; font-size: 16px; }
+  .step { margin-bottom: 24px; }
+  .step-label { font-size: 18px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
+  .step-num { background: #2563eb; color: #fff; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+  .drop-zone {
+    display: block;
+    border: 3px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: #f9fafb;
+  }
+  .drop-zone:hover, .drop-zone.dragover { border-color: #2563eb; background: #eff6ff; }
+  .drop-zone.has-file { border-color: #16a34a; background: #f0fdf4; border-style: solid; }
+  .drop-zone p { margin: 0; font-size: 16px; color: #4b5563; }
+  .drop-zone .filename { color: #15803d; font-weight: 600; font-size: 17px; word-break: break-all; }
+  input[type="file"] { display: none; }
+  .convert-btn {
+    width: 100%;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    padding: 18px;
+    font-size: 19px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-family: inherit;
+  }
+  .convert-btn:hover:not(:disabled) { background: #1d4ed8; }
+  .convert-btn:disabled { background: #cbd5e1; cursor: not-allowed; }
+  .status { margin-top: 18px; padding: 14px 16px; border-radius: 10px; font-size: 16px; display: none; }
+  .status.show { display: block; }
+  .status.error { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
+
+  /* ---- Generated form ---- */
+  #formOutput { display: none; max-width: 11in; margin: 0 auto; background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+  #formOutput.show { display: block; }
+  .form-actions { display: flex; gap: 12px; margin-bottom: 18px; }
+  .form-actions button {
+    padding: 12px 18px;
+    font-size: 15px;
+    border-radius: 10px;
+    border: 1px solid #d1d5db;
+    background: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+  }
+  .form-actions button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .form-actions button.primary:hover { background: #1d4ed8; }
+  .form-actions button:hover { background: #f3f4f6; }
+
+  .printable { font-family: Arial, sans-serif; color: #000; }
+  .printable .form-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 10px; }
+  .printable .form-title { font-size: 18px; font-weight: bold; }
+  .printable .form-date { font-size: 14px; }
+  .printable .maid-row { display: flex; gap: 24px; margin-bottom: 10px; font-size: 13px; }
+  .printable .maid-slot { flex: 1; display: flex; gap: 6px; align-items: baseline; }
+  .printable .maid-slot .label { font-weight: bold; white-space: nowrap; }
+  .printable .maid-slot .blank { flex: 1; border-bottom: 1px solid #000; height: 22px; }
+  .printable table.route { width: 100%; border-collapse: collapse; font-size: 10px; table-layout: fixed; }
+  .printable table.route td, .printable table.route th { word-wrap: break-word; overflow-wrap: break-word; }
+  .printable table.route th, .printable table.route td { border: 1px solid #000; padding: 6px 4px; vertical-align: top; }
+  .printable table.route th { background: #e5e7eb; font-size: 9px; text-align: left; padding: 4px; }
+  .printable td.team { text-align: center; font-weight: bold; }
+  .printable td.fee, .printable td.timein { white-space: nowrap; }
+  .printable .check-row { display: flex; align-items: center; gap: 4px; font-size: 9px; }
+  .printable .check-row .box { width: 12px; height: 12px; border: 1.2px solid #000; flex-shrink: 0; }
+  .printable .check-row .label-text { white-space: nowrap; }
+  .printable .check-row .blank { flex: 1; border-bottom: 1px solid #000; height: 12px; min-width: 30px; }
+  .printable .fee-stack { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-height: 60px; }
+  .printable .notes-row { display: flex; align-items: baseline; gap: 4px; margin-bottom: 8px; font-size: 9px; }
+  .printable .notes-row:last-child { margin-bottom: 0; }
+  .printable .notes-row .label-text { font-weight: bold; min-width: 38px; }
+  .printable .notes-row .blank { flex: 1; border-bottom: 1px solid #000; height: 12px; }
+  .printable td.totaltime { text-align: center; }
+
+  .printable .footer-tables { display: flex; gap: 32px; margin-top: 18px; }
+  .printable .small-table { font-size: 12px; }
+  .printable .small-table h3 { margin: 0 0 4px; font-size: 13px; font-weight: bold; }
+  .printable table.miles, .printable table.drive { border-collapse: collapse; }
+  .printable table.miles td, .printable table.drive td { border: 1px solid #000; padding: 8px 10px; height: 36px; }
+  .printable table.miles td.k { font-weight: bold; width: 60px; }
+  .printable table.miles td.v { width: 110px; }
+  .printable table.drive td.k { font-weight: bold; width: 80px; }
+  .printable table.drive td.v { width: 140px; }
+
+  /* Print styles */
+  @media print {
+    @page { size: letter landscape; margin: 0.35in; }
+    body { background: #fff !important; padding: 0 !important; }
+    nav.tabs, .container, .form-actions { display: none !important; }
+    #formOutput { display: block !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; max-width: none !important; }
+    .printable { color: #000 !important; }
+    .printable table.route th { background: #ddd !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="tabs">
+  <a href="index.html">Full Schedule Converter</a>
+  <a href="route-sheet.html" class="active">Route Sheet</a>
+</nav>
+
+<div class="container" id="setup">
+  <h1>Route Sheet</h1>
+  <p class="subtitle">Drop in the route sheet PDF and generate a printable form.</p>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">1</span> Choose the Route Sheet PDF</div>
+    <div class="drop-zone" id="dropZone" role="button" tabindex="0">
+      <p id="dropText">Click here or drag your PDF in</p>
+    </div>
+    <input type="file" id="fileInput" accept=".pdf,application/pdf">
+  </div>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">2</span> Generate the printable sheet</div>
+    <button class="convert-btn" id="generateBtn" disabled>Generate</button>
+  </div>
+
+  <div class="status" id="status"></div>
+</div>
+
+<div id="formOutput">
+  <div class="form-actions">
+    <button class="primary" id="printBtn">Print</button>
+    <button id="resetBtn">Start over</button>
+  </div>
+  <div class="printable" id="printable"></div>
+</div>
+
+<script>
+// PDF.js worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const dropText = document.getElementById('dropText');
+const generateBtn = document.getElementById('generateBtn');
+const status = document.getElementById('status');
+const setup = document.getElementById('setup');
+const formOutput = document.getElementById('formOutput');
+const printable = document.getElementById('printable');
+const printBtn = document.getElementById('printBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+let selectedFile = null;
+
+function setFile(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    showStatus('Please pick a PDF file.', 'error');
+    return;
+  }
+  selectedFile = file;
+  dropZone.classList.add('has-file');
+  dropText.innerHTML = '<span class="filename">' + file.name + '</span><br><span style="font-size:14px;color:#6b7280;">Click to choose a different file</span>';
+  hideStatus();
+  generateBtn.disabled = false;
+}
+function showStatus(msg, kind) { status.textContent = msg; status.className = 'status show ' + kind; }
+function hideStatus() { status.className = 'status'; }
+
+fileInput.addEventListener('change', e => setFile(e.target.files[0]));
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+['dragenter','dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('dragover'); }));
+['dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('dragover'); }));
+dropZone.addEventListener('drop', e => { if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]); });
+
+printBtn.addEventListener('click', () => window.print());
+resetBtn.addEventListener('click', () => {
+  formOutput.classList.remove('show');
+  setup.style.display = '';
+  selectedFile = null;
+  fileInput.value = '';
+  dropZone.classList.remove('has-file');
+  dropText.textContent = 'Click here or drag your PDF in';
+  generateBtn.disabled = true;
+  hideStatus();
+});
+
+// ---------- PDF parsing ----------
+
+async function parsePdf(buffer) {
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const page = await pdf.getPage(1);
+  // disableCombineTextItems keeps each PDF text run as a separate item, so
+  // adjacent values like "09:00a" / "04:00p" / "157.00" don't get glued together.
+  const tc = await page.getTextContent({ disableCombineTextItems: true });
+
+  // Each text item: {str, transform[6], width, height}.
+  // PDF coords have origin at bottom-left, so y is "up".
+  const items = tc.items
+    .filter(it => it.str && it.str.replace(/\s/g, '').length)
+    .map(it => ({
+      s: it.str,
+      x: it.transform[4],
+      y: it.transform[5],
+      w: it.width,
+      h: it.height
+    }));
+  items.sort((a, b) => b.y - a.y || a.x - b.x);
+
+  // 1) Date — match MM/DD/YYYY anywhere on the page.
+  let rawDate = null;
+  for (const it of items) {
+    const m = it.s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) { rawDate = m[0]; break; }
+  }
+  if (!rawDate) throw new Error('Could not find a date in the PDF.');
+
+  // 2) Locate the data band: between the "Team#" row and the "Total" row.
+  const teamHash = items.find(it => it.s.replace(/\s/g, '').startsWith('Team#'));
+  if (!teamHash) throw new Error('Could not find the team header row in the PDF.');
+  const teamHashY = teamHash.y;
+
+  const totalItem = items.find(it => it.s.trim() === 'Total' && it.y < teamHashY);
+  const totalY = totalItem ? totalItem.y : -Infinity;
+
+  // 3) Cluster items in the data band into ROWS by Y-gaps.
+  // Within a row, items sit on lines spaced ~9-10px apart. Between rows there's
+  // a gap of ~20px (the cell border). A 15px threshold separates them cleanly.
+  const dataItems = items
+    .filter(it => it.y < teamHashY - 5 && it.y > totalY + 5)
+    .sort((a, b) => b.y - a.y);
+  if (!dataItems.length) throw new Error('No data rows found in the PDF.');
+
+  const ROW_GAP_PX = 15;
+  const rowGroups = [];     // each = array of items
+  let currentGroup = [];
+  let prevY = null;
+  for (const it of dataItems) {
+    if (prevY === null || prevY - it.y < ROW_GAP_PX) {
+      currentGroup.push(it);
+    } else {
+      rowGroups.push(currentGroup);
+      currentGroup = [it];
+    }
+    prevY = it.y;
+  }
+  if (currentGroup.length) rowGroups.push(currentGroup);
+
+  // 4) Column X starts — MaidEasy route sheets always use this 14-column layout.
+  // (Verified against the supplied PDF using pdfplumber's grid detection.)
+  const COL_STARTS = [37, 78, 147, 200, 253, 293, 326, 367, 408, 457, 506, 585, 627, 670];
+
+  // Validate by checking that header words like "Team" / "Customer" align to
+  // these X starts. If not, the PDF format may have changed.
+  const headerItems = items.filter(it => it.y > teamHashY && it.y < teamHashY + 80);
+  const teamHeader = headerItems.find(it => it.s.trim() === 'Team');
+  const customerHeader = headerItems.find(it => it.s.trim() === 'Customer');
+  if (!teamHeader || Math.abs(teamHeader.x - COL_STARTS[0]) > 8 ||
+      !customerHeader || Math.abs(customerHeader.x - COL_STARTS[1]) > 8) {
+    throw new Error('PDF column layout looks unexpected — Team or Customer header is not at the usual X position.');
+  }
+
+  // 5) For each row group, assign every item to a column by closest X start.
+  const rows = rowGroups.map(group => {
+    // Sort within row top-to-bottom, left-to-right for natural reading
+    group.sort((a, b) => b.y - a.y || a.x - b.x);
+    const cells = COL_STARTS.map(() => []);
+    for (const it of group) {
+      let col = 0;
+      for (let c = 0; c < COL_STARTS.length; c++) {
+        if (it.x + 0.5 >= COL_STARTS[c]) col = c;
+      }
+      cells[col].push(it.s);
+    }
+    return cells.map(parts => parts.join(' ').replace(/\s+/g, ' ').trim());
+  });
+
+  // 6) Some PDF generators emit Time In / Time Out / Fee as a single text run
+  //    with no spaces between (e.g., "09:00a04:00p157.00"). Detect and split.
+  const TIME_FEE_RE = /^(\d{1,2}:\d{2}[ap])(\d{1,2}:\d{2}[ap])(\d+(?:\.\d+)?)$/;
+  const TIME_TIME_RE = /^(\d{1,2}:\d{2}[ap])(\d{1,2}:\d{2}[ap])$/;
+  for (const r of rows) {
+    if (r[6] && !r[7] && !r[8]) {
+      const m = r[6].replace(/\s+/g, '').match(TIME_FEE_RE);
+      if (m) { r[6] = m[1]; r[7] = m[2]; r[8] = m[3]; continue; }
+      const m2 = r[6].replace(/\s+/g, '').match(TIME_TIME_RE);
+      if (m2) { r[6] = m2[1]; r[7] = m2[2]; }
+    }
+    // Fee could also land in col 8 already-merged with col 9 misc, leave alone.
+  }
+
+  return { rawDate, rows };
+}
+
+// ---------- Form rendering ----------
+
+function formatDateLong(mmddyyyy) {
+  const [mm, dd, yyyy] = mmddyyyy.split('/').map(Number);
+  const dt = new Date(yyyy, mm - 1, dd);
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return `${days[dt.getDay()]}, ${months[dt.getMonth()]} ${dt.getDate()}, ${dt.getFullYear()}`;
+}
+
+// Indices in the parsed `rows` array (matching MaidEasy column order):
+// 0:Team 1:Customer 2:Address 3:CityStZip 4:Entry 5:Key# 6:TimeIn 7:TimeOut
+// 8:Fee 9:PayMethod 10:ActualFee/Check# 11:ActTimeIn 12:ActTimeOut 13:WrittenNotes
+function renderForm(parsed) {
+  const dateLong = formatDateLong(parsed.rawDate);
+
+  let rowsHtml = '';
+  for (const r of parsed.rows) {
+    rowsHtml += `
+      <tr>
+        <td class="team">${escapeHtml(r[0] || '')}</td>
+        <td>${escapeHtml(r[1] || '')}</td>
+        <td>${escapeHtml(r[2] || '')}</td>
+        <td>${escapeHtml(r[3] || '')}</td>
+        <td>${escapeHtml(r[4] || '')}</td>
+        <td>${escapeHtml(r[5] || '')}</td>
+        <td class="timein">${escapeHtml(r[6] || '')}</td>
+        <td class="fee">${escapeHtml(r[8] || '')}</td>
+        <td>${escapeHtml(r[9] || '')}</td>
+        <td>
+          <div class="fee-stack">
+            <div class="check-row"><span class="box"></span><span class="label-text">Balance due</span></div>
+            <div class="check-row"><span class="box"></span><span class="blank"></span></div>
+          </div>
+        </td>
+        <td></td>
+        <td></td>
+        <td class="totaltime"></td>
+        <td>
+          <div class="notes-row"><span class="label-text">Spring:</span><span class="blank"></span></div>
+          <div class="notes-row"><span class="label-text">Bath:</span><span class="blank"></span></div>
+          <div class="notes-row"><span class="label-text">Kitchen:</span><span class="blank"></span></div>
+        </td>
+      </tr>`;
+  }
+
+  printable.innerHTML = `
+    <div class="form-header">
+      <div class="form-title">Route Sheet</div>
+      <div class="form-date">${escapeHtml(dateLong)}</div>
+    </div>
+    <div class="maid-row">
+      <div class="maid-slot"><span class="label">Maid 1:</span><span class="blank"></span></div>
+      <div class="maid-slot"><span class="label">Maid 2:</span><span class="blank"></span></div>
+    </div>
+    <table class="route">
+      <colgroup>
+        <col style="width:3%">  <!-- Team -->
+        <col style="width:8%">  <!-- Customer -->
+        <col style="width:8%">  <!-- Address -->
+        <col style="width:6%">  <!-- City St Zip -->
+        <col style="width:5%">  <!-- Entry -->
+        <col style="width:4%">  <!-- Key# -->
+        <col style="width:5%">  <!-- Time In -->
+        <col style="width:5%">  <!-- Fee -->
+        <col style="width:6%">  <!-- Pay Method -->
+        <col style="width:14%"> <!-- Actual Fee Paid / Check# -->
+        <col style="width:5%">  <!-- Actual Time In -->
+        <col style="width:5%">  <!-- Actual Time Out -->
+        <col style="width:5%">  <!-- Total Time -->
+        <col style="width:21%"> <!-- Written Notes -->
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Team</th>
+          <th>Customer</th>
+          <th>Address</th>
+          <th>City St Zip</th>
+          <th>Entry</th>
+          <th>Key#</th>
+          <th>Time In</th>
+          <th>Fee</th>
+          <th>Pay Method</th>
+          <th>Actual Fee Paid / Check#</th>
+          <th>Actual Time In</th>
+          <th>Actual Time Out</th>
+          <th>Total Time</th>
+          <th>Written Notes</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="footer-tables">
+      <div class="small-table">
+        <h3>Miles</h3>
+        <table class="miles">
+          <tr><td class="k">In</td><td class="v"></td></tr>
+          <tr><td class="k">Out</td><td class="v"></td></tr>
+          <tr><td class="k">Total</td><td class="v"></td></tr>
+        </table>
+      </div>
+      <div class="small-table">
+        <h3>Drive Time</h3>
+        <table class="drive">
+          <tr><td class="k">Drive Time</td><td class="v"></td></tr>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+generateBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  generateBtn.disabled = true;
+  generateBtn.textContent = 'Generating...';
+  hideStatus();
+  try {
+    const buf = await selectedFile.arrayBuffer();
+    const parsed = await parsePdf(buf);
+    renderForm(parsed);
+    setup.style.display = 'none';
+    formOutput.classList.add('show');
+    window.scrollTo(0, 0);
+  } catch (err) {
+    console.error(err);
+    showStatus('Couldn\'t parse the PDF: ' + err.message, 'error');
+    generateBtn.disabled = false;
+  } finally {
+    generateBtn.textContent = 'Generate';
+  }
+});
+</script>
+</body>
+</html>

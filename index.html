@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Schedule Converter</title>
+<title>Full Schedule Converter</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
   * { box-sizing: border-box; }
@@ -22,6 +22,31 @@
     padding: 32px 28px;
     border-radius: 16px;
     box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+  nav.tabs {
+    max-width: 640px;
+    margin: 0 auto 18px;
+    display: flex;
+    gap: 8px;
+  }
+  nav.tabs a {
+    flex: 1;
+    text-align: center;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: #fff;
+    color: #4b5563;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 15px;
+    border: 1px solid #e5e7eb;
+    transition: all 0.15s;
+  }
+  nav.tabs a:hover { background: #f3f4f6; }
+  nav.tabs a.active {
+    background: #2563eb;
+    color: #fff;
+    border-color: #2563eb;
   }
   h1 {
     font-size: 28px;
@@ -133,8 +158,12 @@
 </style>
 </head>
 <body>
+<nav class="tabs">
+  <a href="index.html" class="active">Full Schedule Converter</a>
+  <a href="route-sheet.html">Route Sheet</a>
+</nav>
 <div class="container">
-  <h1>Schedule Converter</h1>
+  <h1>Full Schedule Converter</h1>
   <p class="subtitle">Drop in your spreadsheet, pick a date, and click Convert.</p>
 
   <div class="step">
