@@ -107,13 +107,10 @@
   .form-actions button:hover { background: #f3f4f6; }
 
   .printable { font-family: Arial, sans-serif; color: #000; }
-  .printable .form-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 10px; }
-  .printable .form-title { font-size: 18px; font-weight: bold; }
-  .printable .form-date { font-size: 14px; }
-  .printable .maid-row { display: flex; gap: 24px; margin-bottom: 10px; font-size: 13px; }
-  .printable .maid-slot { flex: 1; display: flex; gap: 6px; align-items: baseline; }
-  .printable .maid-slot .label { font-weight: bold; white-space: nowrap; }
-  .printable .maid-slot .blank { flex: 1; border-bottom: 1px solid #000; height: 22px; }
+  .printable .staff-row { display: flex; gap: 24px; margin-bottom: 12px; font-size: 14px; }
+  .printable .staff-slot { flex: 1; display: flex; gap: 6px; align-items: baseline; }
+  .printable .staff-slot .label { font-weight: bold; white-space: nowrap; }
+  .printable .staff-slot .blank { flex: 1; border-bottom: 1px solid #000; height: 22px; }
   .printable table.route { width: 100%; border-collapse: collapse; font-size: 10px; table-layout: fixed; }
   .printable table.route td, .printable table.route th { word-wrap: break-word; overflow-wrap: break-word; }
   .printable table.route th, .printable table.route td { border: 1px solid #000; padding: 6px 4px; vertical-align: top; }
@@ -131,7 +128,11 @@
   .printable .notes-row .blank { flex: 1; border-bottom: 1px solid #000; height: 12px; }
   .printable td.totaltime { text-align: center; }
 
-  .printable .footer-tables { display: flex; gap: 32px; margin-top: 18px; }
+  .printable .footer-row { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 18px; gap: 24px; }
+  .printable .footer-tables { display: flex; gap: 32px; }
+  .printable .big-stamp { text-align: right; }
+  .printable .big-stamp .stamp-team { font-size: 28px; font-weight: bold; line-height: 1.0; }
+  .printable .big-stamp .stamp-date { font-size: 22px; font-weight: bold; line-height: 1.1; margin-top: 4px; }
   .printable .small-table { font-size: 12px; }
   .printable .small-table h3 { margin: 0 0 4px; font-size: 13px; font-weight: bold; }
   .printable table.miles, .printable table.drive { border-collapse: collapse; }
@@ -244,11 +245,12 @@ async function parsePdf(buffer) {
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const page = await pdf.getPage(1);
   // disableCombineTextItems keeps each PDF text run as a separate item, so
-  // adjacent values like "09:00a" / "04:00p" / "157.00" don't get glued together.
+  // adjacent values like "09:00a" / "04:00p" / "157.00" don't get glued
+  // together, AND data row entries (team number "4", customer "Chamberlain")
+  // remain in their actual columns. Substring matching below also handles the
+  // case where header words happen to be in a single combined item.
   const tc = await page.getTextContent({ disableCombineTextItems: true });
 
-  // Each text item: {str, transform[6], width, height}.
-  // PDF coords have origin at bottom-left, so y is "up".
   const items = tc.items
     .filter(it => it.str && it.str.replace(/\s/g, '').length)
     .map(it => ({
@@ -269,23 +271,21 @@ async function parsePdf(buffer) {
   if (!rawDate) throw new Error('Could not find a date in the PDF.');
 
   // 2) Locate the data band: between the "Team#" row and the "Total" row.
-  const teamHash = items.find(it => it.s.replace(/\s/g, '').startsWith('Team#'));
-  if (!teamHash) throw new Error('Could not find the team header row in the PDF.');
+  const teamHash = items.find(it => /Team\s*#/.test(it.s));
+  if (!teamHash) throw new Error('Could not find the "Team#" anchor row in the PDF.');
   const teamHashY = teamHash.y;
 
-  const totalItem = items.find(it => it.s.trim() === 'Total' && it.y < teamHashY);
+  const totalItem = items.find(it => /^\s*Total\b/.test(it.s) && it.y < teamHashY);
   const totalY = totalItem ? totalItem.y : -Infinity;
 
   // 3) Cluster items in the data band into ROWS by Y-gaps.
-  // Within a row, items sit on lines spaced ~9-10px apart. Between rows there's
-  // a gap of ~20px (the cell border). A 15px threshold separates them cleanly.
   const dataItems = items
     .filter(it => it.y < teamHashY - 5 && it.y > totalY + 5)
     .sort((a, b) => b.y - a.y);
   if (!dataItems.length) throw new Error('No data rows found in the PDF.');
 
   const ROW_GAP_PX = 15;
-  const rowGroups = [];     // each = array of items
+  const rowGroups = [];
   let currentGroup = [];
   let prevY = null;
   for (const it of dataItems) {
@@ -299,18 +299,95 @@ async function parsePdf(buffer) {
   }
   if (currentGroup.length) rowGroups.push(currentGroup);
 
-  // 4) Column X starts — MaidEasy route sheets always use this 14-column layout.
-  // (Verified against the supplied PDF using pdfplumber's grid detection.)
-  const COL_STARTS = [37, 78, 147, 200, 253, 293, 326, 367, 408, 457, 506, 585, 627, 670];
+  // 4) Detect column starts using SUBSTRING MATCHING within header items.
+  //    PDF.js often combines header words on one line into a single item
+  //    (e.g., "Team Customer Address"). We find each header word as a
+  //    substring and estimate its X by character offset within the item.
+  const headerItems = items.filter(it => it.y > teamHashY - 5 && it.y < teamHashY + 100);
 
-  // Validate by checking that header words like "Team" / "Customer" align to
-  // these X starts. If not, the PDF format may have changed.
-  const headerItems = items.filter(it => it.y > teamHashY && it.y < teamHashY + 80);
-  const teamHeader = headerItems.find(it => it.s.trim() === 'Team');
-  const customerHeader = headerItems.find(it => it.s.trim() === 'Customer');
-  if (!teamHeader || Math.abs(teamHeader.x - COL_STARTS[0]) > 8 ||
-      !customerHeader || Math.abs(customerHeader.x - COL_STARTS[1]) > 8) {
-    throw new Error('PDF column layout looks unexpected — Team or Customer header is not at the usual X position.');
+  // Find all X positions where regex matches in any header item.
+  // Estimates substring-X by linear interpolation within the parent item.
+  function findAllX(regexSrc) {
+    const re = new RegExp(regexSrc, 'g');
+    const results = [];
+    for (const it of headerItems) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(it.s)) !== null) {
+        const idx = m.index;
+        const ratio = it.s.length > 0 ? idx / it.s.length : 0;
+        const x = it.x + ratio * (it.w || 0);
+        results.push(x);
+        if (m.index === re.lastIndex) re.lastIndex++;
+      }
+    }
+    return results.sort((a, b) => a - b);
+  }
+  const findFirstX = (regexSrc) => {
+    const xs = findAllX(regexSrc);
+    return xs.length ? xs[0] : null;
+  };
+
+  // Required column anchors
+  const teamX = findFirstX('\\bTeam\\b');
+  const customerX = findFirstX('\\bCustomer');
+  const entryX = findFirstX('\\bEntry\\b');
+  const feeX = findFirstX('\\bFee\\b');         // leftmost "Fee" = standalone Fee
+  const payX = findFirstX('\\bPay\\b');
+  const writtenX = findFirstX('\\bWritten\\b');
+
+  if (teamX === null || customerX === null || entryX === null || feeX === null || payX === null || writtenX === null) {
+    const missing = [];
+    if (teamX === null) missing.push('Team');
+    if (customerX === null) missing.push('Customer');
+    if (entryX === null) missing.push('Entry');
+    if (feeX === null) missing.push('Fee');
+    if (payX === null) missing.push('Pay');
+    if (writtenX === null) missing.push('Written');
+    console.error('Header items dump:', headerItems.map(it => ({s: it.s, x: it.x.toFixed(1), y: it.y.toFixed(1), w: (it.w||0).toFixed(1)})));
+    throw new Error('Missing column headers: ' + missing.join(', ') + '. (See browser console for header dump.)');
+  }
+
+  // Optional columns — interpolate when missing
+  const addressX = findFirstX('\\bAddress\\b');
+  const cityX = findFirstX('\\bCity\\b');
+  const keyHashX = findFirstX('\\bKey\\s*#');
+
+  // "Time" sub-headers split into middle (Time In/Out) and right (Actual Time In/Out)
+  const allTimeXs = findAllX('\\bTime\\b');
+  const middleTimeXs = allTimeXs.filter(x => x > entryX && x < feeX);
+  const timeInX = middleTimeXs[0] != null ? middleTimeXs[0] : null;
+  const timeOutX = middleTimeXs[1] != null ? middleTimeXs[1] : null;
+
+  // Three "Actual" instances (ActualFee, ActualTimeIn, ActualTimeOut)
+  const actualXs = findAllX('\\bActual\\b');
+
+  const customerSpan = entryX - customerX;
+  const middleSpan = feeX - entryX;
+  const rightSpan = writtenX - payX;
+
+  const COL_STARTS = [
+    teamX,
+    customerX,
+    addressX !== null ? addressX : customerX + customerSpan * 0.39,
+    cityX !== null ? cityX : customerX + customerSpan * 0.70,
+    entryX,
+    keyHashX !== null ? keyHashX : entryX + middleSpan * 0.26,
+    timeInX !== null ? timeInX : entryX + middleSpan * 0.47,
+    timeOutX !== null ? timeOutX : entryX + middleSpan * 0.73,
+    feeX,
+    payX,
+    actualXs[0] != null ? actualXs[0] : payX + rightSpan * 0.22,
+    actualXs[1] != null ? actualXs[1] : payX + rightSpan * 0.58,
+    actualXs[2] != null ? actualXs[2] : payX + rightSpan * 0.79,
+    writtenX,
+  ];
+
+  // Defensive: ensure monotonic increasing.
+  for (let i = 1; i < COL_STARTS.length; i++) {
+    if (COL_STARTS[i] <= COL_STARTS[i - 1]) {
+      COL_STARTS[i] = COL_STARTS[i - 1] + 5;
+    }
   }
 
   // 5) For each row group, assign every item to a column by closest X start.
@@ -360,17 +437,18 @@ function formatDateLong(mmddyyyy) {
 // 8:Fee 9:PayMethod 10:ActualFee/Check# 11:ActTimeIn 12:ActTimeOut 13:WrittenNotes
 function renderForm(parsed) {
   const dateLong = formatDateLong(parsed.rawDate);
+  const teamNumber = (parsed.rows[0] && parsed.rows[0][0]) ? parsed.rows[0][0] : '';
 
   let rowsHtml = '';
   for (const r of parsed.rows) {
+    // Combine Address (col 2) + City St Zip (col 3) into one cell
+    const fullAddress = [r[2], r[3]].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim();
     rowsHtml += `
       <tr>
         <td class="team">${escapeHtml(r[0] || '')}</td>
         <td>${escapeHtml(r[1] || '')}</td>
-        <td>${escapeHtml(r[2] || '')}</td>
-        <td>${escapeHtml(r[3] || '')}</td>
+        <td>${escapeHtml(fullAddress)}</td>
         <td>${escapeHtml(r[4] || '')}</td>
-        <td>${escapeHtml(r[5] || '')}</td>
         <td class="timein">${escapeHtml(r[6] || '')}</td>
         <td class="fee">${escapeHtml(r[8] || '')}</td>
         <td>${escapeHtml(r[9] || '')}</td>
@@ -392,39 +470,31 @@ function renderForm(parsed) {
   }
 
   printable.innerHTML = `
-    <div class="form-header">
-      <div class="form-title">Route Sheet</div>
-      <div class="form-date">${escapeHtml(dateLong)}</div>
-    </div>
-    <div class="maid-row">
-      <div class="maid-slot"><span class="label">Maid 1:</span><span class="blank"></span></div>
-      <div class="maid-slot"><span class="label">Maid 2:</span><span class="blank"></span></div>
+    <div class="staff-row">
+      <div class="staff-slot"><span class="label">Staff 1:</span><span class="blank"></span></div>
+      <div class="staff-slot"><span class="label">Staff 2:</span><span class="blank"></span></div>
     </div>
     <table class="route">
       <colgroup>
-        <col style="width:3%">  <!-- Team -->
-        <col style="width:8%">  <!-- Customer -->
-        <col style="width:8%">  <!-- Address -->
-        <col style="width:6%">  <!-- City St Zip -->
-        <col style="width:5%">  <!-- Entry -->
-        <col style="width:4%">  <!-- Key# -->
-        <col style="width:5%">  <!-- Time In -->
-        <col style="width:5%">  <!-- Fee -->
-        <col style="width:6%">  <!-- Pay Method -->
-        <col style="width:14%"> <!-- Actual Fee Paid / Check# -->
-        <col style="width:5%">  <!-- Actual Time In -->
-        <col style="width:5%">  <!-- Actual Time Out -->
-        <col style="width:5%">  <!-- Total Time -->
-        <col style="width:21%"> <!-- Written Notes -->
+        <col style="width:3%">   <!-- Team -->
+        <col style="width:9%">   <!-- Customer -->
+        <col style="width:15%">  <!-- Address (combined Address + City St Zip) -->
+        <col style="width:5%">   <!-- Entry -->
+        <col style="width:5%">   <!-- Time In -->
+        <col style="width:5%">   <!-- Fee -->
+        <col style="width:6%">   <!-- Pay Method -->
+        <col style="width:14%">  <!-- Actual Fee Paid / Check# -->
+        <col style="width:6%">   <!-- Actual Time In -->
+        <col style="width:6%">   <!-- Actual Time Out -->
+        <col style="width:5%">   <!-- Total Time -->
+        <col style="width:21%">  <!-- Written Notes -->
       </colgroup>
       <thead>
         <tr>
           <th>Team</th>
           <th>Customer</th>
           <th>Address</th>
-          <th>City St Zip</th>
           <th>Entry</th>
-          <th>Key#</th>
           <th>Time In</th>
           <th>Fee</th>
           <th>Pay Method</th>
@@ -437,20 +507,26 @@ function renderForm(parsed) {
       </thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer-tables">
-      <div class="small-table">
-        <h3>Miles</h3>
-        <table class="miles">
-          <tr><td class="k">In</td><td class="v"></td></tr>
-          <tr><td class="k">Out</td><td class="v"></td></tr>
-          <tr><td class="k">Total</td><td class="v"></td></tr>
-        </table>
+    <div class="footer-row">
+      <div class="footer-tables">
+        <div class="small-table">
+          <h3>Miles</h3>
+          <table class="miles">
+            <tr><td class="k">In</td><td class="v"></td></tr>
+            <tr><td class="k">Out</td><td class="v"></td></tr>
+            <tr><td class="k">Total</td><td class="v"></td></tr>
+          </table>
+        </div>
+        <div class="small-table">
+          <h3>Drive Time</h3>
+          <table class="drive">
+            <tr><td class="k">Drive Time</td><td class="v"></td></tr>
+          </table>
+        </div>
       </div>
-      <div class="small-table">
-        <h3>Drive Time</h3>
-        <table class="drive">
-          <tr><td class="k">Drive Time</td><td class="v"></td></tr>
-        </table>
+      <div class="big-stamp">
+        <div class="stamp-team">Team ${escapeHtml(teamNumber)}</div>
+        <div class="stamp-date">${escapeHtml(dateLong)}</div>
       </div>
     </div>
   `;
