@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Order</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    margin: 0; padding: 24px; background: #f4f6fa; color: #1f2937; min-height: 100vh;
+  }
+  nav.tabs { max-width: 640px; margin: 0 auto 18px; display: flex; gap: 8px; }
+  nav.tabs a {
+    flex: 1; text-align: center; padding: 12px 16px; border-radius: 10px;
+    background: #fff; color: #4b5563; text-decoration: none; font-weight: 600;
+    font-size: 15px; border: 1px solid #e5e7eb; transition: all 0.15s;
+  }
+  nav.tabs a:hover { background: #f3f4f6; }
+  nav.tabs a.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+
+  .container {
+    max-width: 640px; margin: 0 auto; background: #fff;
+    padding: 32px 28px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+  h1 { font-size: 28px; margin: 0 0 8px; color: #111827; }
+  .subtitle { color: #6b7280; margin: 0 0 28px; font-size: 16px; }
+  .step { margin-bottom: 24px; }
+  .step-label { font-size: 18px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
+  .step-num { background: #2563eb; color: #fff; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+  .drop-zone {
+    display: block; border: 3px dashed #cbd5e1; border-radius: 12px; padding: 36px 20px;
+    text-align: center; cursor: pointer; transition: all 0.15s ease; background: #f9fafb;
+  }
+  .drop-zone:hover, .drop-zone.dragover { border-color: #2563eb; background: #eff6ff; }
+  .drop-zone.has-file { border-color: #16a34a; background: #f0fdf4; border-style: solid; }
+  .drop-zone p { margin: 0; font-size: 16px; color: #4b5563; }
+  .drop-zone .filename { color: #15803d; font-weight: 600; font-size: 17px; word-break: break-all; }
+  input[type="file"] { display: none; }
+  .convert-btn {
+    width: 100%; background: #2563eb; color: #fff; border: none; border-radius: 12px;
+    padding: 18px; font-size: 19px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .convert-btn:hover:not(:disabled) { background: #1d4ed8; }
+  .convert-btn:disabled { background: #cbd5e1; cursor: not-allowed; }
+  .status { margin-top: 18px; padding: 14px 16px; border-radius: 10px; font-size: 16px; display: none; }
+  .status.show { display: block; }
+  .status.error { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
+
+  /* Generated form */
+  #formOutput { display: none; max-width: 8.5in; margin: 0 auto; background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+  #formOutput.show { display: block; }
+  .form-actions { display: flex; gap: 12px; margin-bottom: 18px; }
+  .form-actions button {
+    padding: 12px 18px; font-size: 15px; border-radius: 10px;
+    border: 1px solid #d1d5db; background: #fff; cursor: pointer; font-family: inherit; font-weight: 600;
+  }
+  .form-actions button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .form-actions button.primary:hover { background: #1d4ed8; }
+  .form-actions button:hover { background: #f3f4f6; }
+
+  .printable { font-family: Arial, sans-serif; color: #000; }
+  .workorder-page { padding: 0; }
+  .workorder-page + .workorder-page { margin-top: 60px; border-top: 4px dashed #cbd5e1; padding-top: 40px; }
+  .wo-title { text-align: center; font-size: 18px; font-weight: bold; margin: 0 0 24px; letter-spacing: 0.5px; }
+
+  .wo-info-box {
+    display: grid;
+    grid-template-columns: 1.4fr 1.2fr 1fr;
+    border: 1.5px solid #000;
+    margin-bottom: 0;
+  }
+  .wo-info-cell { padding: 12px 14px; border-right: 1.5px solid #000; min-height: 130px; }
+  .wo-info-cell:last-child { border-right: none; }
+  .wo-info-cell .line { margin-bottom: 4px; font-size: 14px; }
+  .wo-info-cell .line.cust-num { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
+  .wo-info-cell .label { font-weight: bold; }
+  .wo-info-cell.jobtime { display: flex; align-items: center; }
+  .wo-info-cell.jobtime .line { font-size: 16px; font-weight: bold; }
+
+  table.wo-entry-table {
+    width: 100%; border-collapse: collapse;
+    border: 1.5px solid #000; border-top: none;
+  }
+  table.wo-entry-table th, table.wo-entry-table td {
+    padding: 8px 12px; text-align: left; font-size: 14px;
+    border-right: 1px solid #000;
+  }
+  table.wo-entry-table th { font-weight: bold; }
+  table.wo-entry-table th:last-child, table.wo-entry-table td:last-child { border-right: none; }
+  table.wo-entry-table tbody tr td { border-top: 1px solid #000; }
+
+  .wo-memo, .wo-directions {
+    margin-top: 14px; font-size: 15px;
+  }
+  .wo-memo strong, .wo-directions strong, .wo-method strong { font-weight: bold; }
+  .wo-method { margin-top: 48px; font-size: 15px; }
+  .wo-method .fee { margin-left: 18px; }
+
+  @media print {
+    @page { size: letter portrait; margin: 0.5in; }
+    body { background: #fff !important; padding: 0 !important; }
+    nav.tabs, .container, .form-actions { display: none !important; }
+    #formOutput { display: block !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; max-width: none !important; }
+    .workorder-page + .workorder-page { margin-top: 0; border-top: none; padding-top: 0; page-break-before: always; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="tabs">
+  <a href="index.html">Full Schedule Converter</a>
+  <a href="route-sheet.html">Route Sheet</a>
+  <a href="workorder.html" class="active">Work Order</a>
+</nav>
+
+<div class="container" id="setup">
+  <h1>Work Order</h1>
+  <p class="subtitle">Drop in the Work Order PDF and generate printable forms.</p>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">1</span> Choose the Work Order PDF</div>
+    <div class="drop-zone" id="dropZone" role="button" tabindex="0">
+      <p id="dropText">Click here or drag your PDF in</p>
+    </div>
+    <input type="file" id="fileInput" accept=".pdf,application/pdf">
+  </div>
+
+  <div class="step">
+    <div class="step-label"><span class="step-num">2</span> Generate the printable forms</div>
+    <button class="convert-btn" id="generateBtn" disabled>Generate</button>
+  </div>
+
+  <div class="status" id="status"></div>
+</div>
+
+<div id="formOutput">
+  <div class="form-actions">
+    <button class="primary" id="printBtn">Print</button>
+    <button id="resetBtn">Start over</button>
+  </div>
+  <div class="printable" id="printable"></div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const dropText = document.getElementById('dropText');
+const generateBtn = document.getElementById('generateBtn');
+const status = document.getElementById('status');
+const setup = document.getElementById('setup');
+const formOutput = document.getElementById('formOutput');
+const printable = document.getElementById('printable');
+const printBtn = document.getElementById('printBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+let selectedFile = null;
+
+function setFile(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    showStatus('Please pick a PDF file.', 'error');
+    return;
+  }
+  selectedFile = file;
+  dropZone.classList.add('has-file');
+  dropText.innerHTML = '<span class="filename">' + file.name + '</span><br><span style="font-size:14px;color:#6b7280;">Click to choose a different file</span>';
+  hideStatus();
+  generateBtn.disabled = false;
+}
+function showStatus(msg, kind) { status.textContent = msg; status.className = 'status show ' + kind; }
+function hideStatus() { status.className = 'status'; }
+
+fileInput.addEventListener('change', e => setFile(e.target.files[0]));
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+['dragenter','dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('dragover'); }));
+['dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('dragover'); }));
+dropZone.addEventListener('drop', e => { if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]); });
+
+printBtn.addEventListener('click', () => window.print());
+resetBtn.addEventListener('click', () => {
+  formOutput.classList.remove('show');
+  setup.style.display = '';
+  selectedFile = null;
+  fileInput.value = '';
+  dropZone.classList.remove('has-file');
+  dropText.textContent = 'Click here or drag your PDF in';
+  generateBtn.disabled = true;
+  hideStatus();
+});
+
+// ---------- PDF parsing ----------
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Group items into "lines" by Y position (within 2px tolerance)
+function groupLines(items) {
+  const lines = [];
+  for (const it of items) {
+    let line = lines.find(l => Math.abs(l.y - it.y) < 2);
+    if (!line) { line = { y: it.y, items: [] }; lines.push(line); }
+    line.items.push(it);
+  }
+  lines.sort((a, b) => b.y - a.y); // top to bottom (PDF y descends)
+  lines.forEach(l => l.items.sort((a, b) => a.x - b.x));
+  return lines;
+}
+
+// Find the value after a label "Label:" on a line, in a given X column band
+function valueAfterLabel(line, labelRegex, xMin = 0, xMax = Infinity) {
+  let labelIdx = -1;
+  for (let i = 0; i < line.items.length; i++) {
+    const it = line.items[i];
+    if (it.x >= xMin && it.x < xMax && labelRegex.test(it.s)) {
+      labelIdx = i;
+      break;
+    }
+  }
+  if (labelIdx === -1) return '';
+  // Collect all items after the label on this line, in the same column band
+  const after = [];
+  for (let i = labelIdx + 1; i < line.items.length; i++) {
+    const it = line.items[i];
+    if (it.x >= xMax) break;
+    after.push(it.s);
+  }
+  return after.join(' ').trim();
+}
+
+// Some labels are embedded in an item like "Time Out:04:00p" — strip the label and return the value.
+function stripLabelPrefix(text, labelRegex) {
+  const m = text.match(labelRegex);
+  if (!m) return text;
+  return text.slice(m.index + m[0].length).trim();
+}
+
+async function parsePage(page) {
+  const tc = await page.getTextContent({ disableCombineTextItems: true });
+  const items = tc.items
+    .filter(it => it.str && it.str.replace(/\s/g, '').length)
+    .map(it => ({
+      s: it.str,
+      x: it.transform[4],
+      y: it.transform[5],
+      w: it.width
+    }));
+  items.sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const lines = groupLines(items);
+
+  // Locate landmark lines by content
+  const findLine = (predicate) => lines.find(l => predicate(l.items.map(i => i.s).join(' ')));
+
+  const custLine = findLine(t => /\bCust\.\s*#/.test(t));
+  if (!custLine) throw new Error('Could not find "Cust.#" anchor on a page.');
+
+  // Cust # value: item right after "Cust.#" on same line
+  let custNum = '';
+  const custIdx = custLine.items.findIndex(it => /Cust\.\s*#/.test(it.s));
+  if (custIdx >= 0) {
+    // Could be "Cust.#" alone followed by "1443", or "Cust.# 1443" merged.
+    const here = custLine.items[custIdx].s;
+    const m = here.match(/Cust\.\s*#\s*(\S+)/);
+    if (m) custNum = m[1];
+    else if (custLine.items[custIdx + 1]) custNum = custLine.items[custIdx + 1].s;
+  }
+
+  // The customer column lives in the left band (x < ~200). Right of it begins
+  // around x=200 (Hm/Bus/Cell labels) and the right time band begins ~345.
+  // We'll use these boundaries to slice each line by column.
+  const COL_PHONES_X = 200;
+  const COL_RIGHT_X = 345;
+
+  // Find the row of labels "Entry to House KeyNo Code Frequency Sq ft."
+  const entryHeaderLine = findLine(t => /\bEntry\b.*\bKeyNo\b/.test(t));
+  const entryValuesLine = entryHeaderLine ? (function() {
+    // Values are on the line below the header
+    const headerY = entryHeaderLine.y;
+    return lines.find(l => l.y < headerY && headerY - l.y < 25);
+  })() : null;
+
+  // Build the customer info lines (left column, between Cust.# line and Entry header)
+  // The left column has multiple lines: Cust.# (line itself), name, address line 1, address line 2.
+  const leftLinesAfterCust = [];
+  const custY = custLine.y;
+  const entryHdrY = entryHeaderLine ? entryHeaderLine.y : -Infinity;
+  for (const l of lines) {
+    if (l.y < custY && l.y > entryHdrY) {
+      const leftItems = l.items.filter(it => it.x < COL_PHONES_X);
+      if (leftItems.length) {
+        leftLinesAfterCust.push(leftItems.map(it => it.s).join(' ').trim());
+      }
+    }
+  }
+  // First entry = name, then address lines
+  const custName = leftLinesAfterCust[0] || '';
+  const addressLines = leftLinesAfterCust.slice(1);
+
+  // Phones: look for Hm:, Bus:, Cell: in middle band
+  // They sit on three consecutive lines starting at the same Y as the name.
+  let hm = '', bus = '', cell = '';
+  for (const l of lines) {
+    if (l.y < custY && l.y > entryHdrY) {
+      const midText = l.items.filter(it => it.x >= COL_PHONES_X && it.x < COL_RIGHT_X).map(it => it.s).join(' ');
+      if (/Hm\s*:/.test(midText)) hm = stripLabelPrefix(midText, /Hm\s*:\s*/);
+      else if (/Bus\s*:/.test(midText)) bus = stripLabelPrefix(midText, /Bus\s*:\s*/);
+      else if (/Cell\s*:/.test(midText)) cell = stripLabelPrefix(midText, /Cell\s*:\s*/);
+    }
+  }
+
+  // Job Time: in the right band, look for "Job Time:" label
+  let jobTime = '';
+  for (const l of lines) {
+    if (l.y < custY && l.y > entryHdrY) {
+      const rightItems = l.items.filter(it => it.x >= COL_RIGHT_X);
+      const text = rightItems.map(it => it.s).join(' ');
+      const m = text.match(/Job\s*Time\s*:\s*(.+)$/);
+      if (m) { jobTime = m[1].trim(); break; }
+    }
+  }
+
+  // Entry/KeyNo/Code/Frequency/Sq ft. values from the line below header
+  let entryHouse = '', keyNo = '', code = '', frequency = '', sqft = '';
+  if (entryValuesLine && entryHeaderLine) {
+    // Use the X positions of header words to delimit value columns
+    const hdrItems = entryHeaderLine.items;
+    const getHdrX = (label) => {
+      const found = hdrItems.find(it => new RegExp('\\b' + label + '\\b').test(it.s));
+      return found ? found.x : null;
+    };
+    const xEntry = getHdrX('Entry');
+    const xKeyNo = getHdrX('KeyNo');
+    const xCode = getHdrX('Code');
+    const xFreq = getHdrX('Frequency');
+    const xSq = getHdrX('Sq');
+    const bands = [
+      { name: 'entryHouse', from: xEntry, to: xKeyNo },
+      { name: 'keyNo',      from: xKeyNo, to: xCode },
+      { name: 'code',       from: xCode,  to: xFreq },
+      { name: 'frequency',  from: xFreq,  to: xSq },
+      { name: 'sqft',       from: xSq,    to: Infinity },
+    ];
+    const out = {};
+    for (const b of bands) {
+      if (b.from == null) continue;
+      const inBand = entryValuesLine.items.filter(it => it.x + 0.5 >= b.from - 5 && it.x < b.to);
+      out[b.name] = inBand.map(it => it.s).join(' ').trim();
+    }
+    entryHouse = out.entryHouse || '';
+    keyNo = out.keyNo || '';
+    code = out.code || '';
+    frequency = out.frequency || '';
+    sqft = out.sqft || '';
+  }
+
+  // Memo: line starting with "Memo:"
+  const memoLine = findLine(t => /^\s*Memo\s*:/.test(t));
+  const memo = memoLine ? stripLabelPrefix(memoLine.items.map(it => it.s).join(' '), /Memo\s*:\s*/) : '';
+
+  // Directions: line starting with "Directions:"
+  const dirLine = findLine(t => /^\s*Directions\s*:/.test(t));
+  const directions = dirLine ? stripLabelPrefix(dirLine.items.map(it => it.s).join(' '), /Directions\s*:\s*/) : '';
+
+  // Method of Pay + Fee: on the same line
+  const payLine = findLine(t => /Method\s*of\s*Pay\s*:/.test(t));
+  let methodOfPay = '', fee = '';
+  if (payLine) {
+    const text = payLine.items.map(it => it.s).join(' ');
+    const m1 = text.match(/Method\s*of\s*Pay\s*:\s*(\S+)/);
+    if (m1) methodOfPay = m1[1];
+    const m2 = text.match(/Fee\s*:\s*(\$?[\d.,]+)/);
+    if (m2) fee = m2[1];
+  }
+
+  return {
+    custNum, custName, addressLines,
+    hm, bus, cell,
+    jobTime,
+    entryHouse, keyNo, code, frequency, sqft,
+    memo, directions,
+    methodOfPay, fee,
+  };
+}
+
+async function parsePdf(buffer) {
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const orders = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    try {
+      const order = await parsePage(page);
+      orders.push(order);
+    } catch (err) {
+      console.error('Error parsing page', i, err);
+    }
+  }
+  if (!orders.length) throw new Error('No work orders could be parsed from the PDF.');
+  return orders;
+}
+
+// ---------- Renderer ----------
+
+function renderWorkOrder(order) {
+  const addrHtml = order.addressLines.map(l => `<div class="line">${escapeHtml(l)}</div>`).join('');
+  return `
+    <div class="workorder-page">
+      <div class="wo-title">WORKORDER</div>
+      <div class="wo-info-box">
+        <div class="wo-info-cell">
+          <div class="line cust-num"><span class="label">Cust.#</span> ${escapeHtml(order.custNum)}</div>
+          <div class="line">${escapeHtml(order.custName)}</div>
+          ${addrHtml}
+        </div>
+        <div class="wo-info-cell">
+          <div class="line"><span class="label">Hm:</span> ${escapeHtml(order.hm)}</div>
+          <div class="line"><span class="label">Bus:</span> ${escapeHtml(order.bus)}</div>
+          <div class="line"><span class="label">Cell:</span> ${escapeHtml(order.cell)}</div>
+        </div>
+        <div class="wo-info-cell jobtime">
+          <div class="line"><span class="label">Job Time:</span> ${escapeHtml(order.jobTime)}mhrs</div>
+        </div>
+      </div>
+      <table class="wo-entry-table">
+        <thead>
+          <tr>
+            <th>Entry to House</th>
+            <th>KeyNo</th>
+            <th>Code</th>
+            <th>Frequency</th>
+            <th>Sq ft.</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${escapeHtml(order.entryHouse)}</td>
+            <td>${escapeHtml(order.keyNo)}</td>
+            <td>${escapeHtml(order.code)}</td>
+            <td>${escapeHtml(order.frequency)}</td>
+            <td>${escapeHtml(order.sqft)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="wo-memo"><strong>Memo:</strong> ${escapeHtml(order.memo)}</div>
+      <div class="wo-directions"><strong>Directions:</strong> ${escapeHtml(order.directions)}</div>
+      <div class="wo-method"><strong>Method of Pay:</strong> ${escapeHtml(order.methodOfPay)}<span class="fee"><strong>Fee:</strong> ${escapeHtml(order.fee.startsWith('$') ? order.fee : '$' + order.fee)}</span></div>
+    </div>
+  `;
+}
+
+generateBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  generateBtn.disabled = true;
+  generateBtn.textContent = 'Generating...';
+  hideStatus();
+  try {
+    const buf = await selectedFile.arrayBuffer();
+    const orders = await parsePdf(buf);
+    printable.innerHTML = orders.map(renderWorkOrder).join('');
+    setup.style.display = 'none';
+    formOutput.classList.add('show');
+    window.scrollTo(0, 0);
+  } catch (err) {
+    console.error(err);
+    showStatus("Couldn't parse the PDF: " + err.message, 'error');
+    generateBtn.disabled = false;
+  } finally {
+    generateBtn.textContent = 'Generate';
+  }
+});
+</script>
+</body>
+</html>
