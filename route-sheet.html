@@ -285,20 +285,60 @@ async function parsePdf(buffer) {
     .sort((a, b) => b.y - a.y);
   if (!dataItems.length) throw new Error('No data rows found in the PDF.');
 
-  const ROW_GAP_PX = 15;
-  const rowGroups = [];
-  let currentGroup = [];
-  let prevY = null;
-  for (const it of dataItems) {
-    if (prevY === null || prevY - it.y < ROW_GAP_PX) {
-      currentGroup.push(it);
-    } else {
-      rowGroups.push(currentGroup);
-      currentGroup = [it];
+  //    A customer's entry spans several PDF text lines (wrapped address, name,
+  //    etc.). The gap between wrapped lines within one customer and the gap
+  //    between two customers are close enough that a fixed pixel threshold is
+  //    unreliable — in real MaidEasy output they are ~6.7pt vs ~14pt.
+  //    Instead, anchor on the Team-number column: it holds exactly one value
+  //    per customer. Row boundaries are the midpoints between those anchors.
+  const rowGroups = groupRows(dataItems, teamHashY, totalY, teamHash.x);
+
+  function groupRows(dataItems, topY, bottomY, teamColX) {
+    // Anchors = items sitting in the Team column that look like a team number.
+    const anchors = dataItems
+      .filter(it => Math.abs(it.x - teamColX) < 8 && /^\d+$/.test(it.s.trim()))
+      .sort((a, b) => b.y - a.y);
+
+    if (anchors.length) {
+      // Band boundaries: page top, midpoints between anchors, page bottom.
+      const bounds = [topY];
+      for (let i = 1; i < anchors.length; i++) {
+        bounds.push((anchors[i - 1].y + anchors[i].y) / 2);
+      }
+      bounds.push(bottomY);
+
+      const groups = anchors.map(() => []);
+      for (const it of dataItems) {
+        for (let i = 0; i < anchors.length; i++) {
+          if (it.y <= bounds[i] && it.y > bounds[i + 1]) { groups[i].push(it); break; }
+        }
+      }
+      return groups.filter(g => g.length);
     }
-    prevY = it.y;
+
+    // Fallback: no team numbers found — cluster by the largest Y-gaps present.
+    // Derive the threshold from the data instead of hard-coding it.
+    const ys = [...new Set(dataItems.map(it => Math.round(it.y * 10) / 10))].sort((a, b) => b - a);
+    const gaps = [];
+    for (let i = 1; i < ys.length; i++) gaps.push(ys[i - 1] - ys[i]);
+    const smallest = gaps.length ? Math.min(...gaps) : 10;
+    const threshold = smallest * 1.6;
+
+    const groups = [];
+    let current = [];
+    let prevY = null;
+    for (const it of dataItems.slice().sort((a, b) => b.y - a.y)) {
+      if (prevY === null || prevY - it.y < threshold) {
+        current.push(it);
+      } else {
+        groups.push(current);
+        current = [it];
+      }
+      prevY = it.y;
+    }
+    if (current.length) groups.push(current);
+    return groups;
   }
-  if (currentGroup.length) rowGroups.push(currentGroup);
 
   // 4) Detect column starts using SUBSTRING MATCHING within header items.
   //    PDF.js often combines header words on one line into a single item
